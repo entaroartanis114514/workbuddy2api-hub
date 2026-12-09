@@ -1,3 +1,32 @@
+## v2.5.1
+
+- **批量/定时签到随机延时、账号乱序、整点错峰与 401 刷新诊断持久化（[#92](https://github.com/niyouqianma/workbuddy2api-hub/issues/92)）**：
+  - [`wb_settings.py`](../wb_settings.py)、[`wb_scheduler.py`](../wb_scheduler.py)、[`wb_proxy.py`](../wb_proxy.py)、[`wb_codearts.py`](../wb_codearts.py)、[`wb_raccoon.py`](../wb_raccoon.py) 新增账号间签到随机延时（`checkin_delay_min` / `checkin_delay_max`，默认 `3.0~8.0` 秒）与每日整点随机错峰窗口（`checkin_jitter_minutes`，默认 `0`），并在看板「任务」页提供保存入口。
+  - 批量手动签到（`/accounts/checkin`）、定时调度周期以及 CodeArts / 小浣熊签到与 `keepalive()` 对待处理账号先随机打散再采样延时；单账号手动签到保持即时执行不等待。
+  - [`wb_accounts.py`](../wb_accounts.py) `_refresh_locked()` 在遭遇 HTTP 401 或 refresh token 吊销时写入持久化诊断字段 `lastAuthError` / `lastAuthErrorAt` 及 `lastErrorDetail`（刷新恢复后自动清除），同时严守 `RUNTIME_ONLY_FIELDS` 不复活过期瞬时标签（[`tests/_test_checkin_stagger.py`](../tests/_test_checkin_stagger.py)、[`tests/_test_schedule_hours.py`](../tests/_test_schedule_hours.py)）。
+- **按模型配置思考强度与强制覆盖（[PR #93](https://github.com/niyouqianma/workbuddy2api-hub/pull/93)，感谢 [@Miloscovo](https://github.com/Miloscovo)）**：
+  - [`wb_settings.py`](../wb_settings.py) 新增 `model_reasoning_efforts` 设置项、`apply_model_reasoning_effort()` 与 `/settings/save` 校验合并，支持为每个模型设置默认思考档位或「强制覆盖」客户端参数。
+  - 接入 [`wb_proxy.py`](../wb_proxy.py)（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`）、[`wb_codearts.py`](../wb_codearts.py) 与第四出口 [`wb_raccoon.py`](../wb_raccoon.py)，未配置规则时请求体保持逐字节一致。
+  - [`dashboard.html`](../dashboard.html) 模型目录「思考档位」列新增下拉选择器与「强制覆盖」复选框（含英文与正體中文翻译），并扩充 [`tests/_test_reasoning_effort_map.py`](../tests/_test_reasoning_effort_map.py)、[`tests/_test_codearts_routing.py`](../tests/_test_codearts_routing.py) 与 [`tests/_test_models_catalog_source.js`](../tests/_test_models_catalog_source.js)。
+- **传统布局界面精细调整与顶栏「视图」下拉（[PR #91](https://github.com/niyouqianma/workbuddy2api-hub/pull/91)，感谢 [@Charlesmingquan](https://github.com/Charlesmingquan)）**：
+  - 传统布局顶栏新增「视图」下拉（`#headerViewPill`），移除账号页旧横向按钮（`#accountsRealmSwitch`），完整包含国际版 / 国内版 / CodeArts / 小浣熊四个视图并与出口卡片实时同步；将传统布局账号表自适应列宽规则限定在 `html:not([data-ui="next"])` 作用域下，保证新版布局桌面端横向滚动粘性列宽不受影响。
+  - 签到与活跃记录时间区间（`#activityRange`）支持写入 `localStorage` 本地记忆；「刷新积分」按钮改为并发上限 3 的单账号异步请求与先返回先重绘。
+  - 更新 [`tests/_test_accounts_realm_switch.js`](../tests/_test_accounts_realm_switch.js)、[`tests/_test_codearts_switch.js`](../tests/_test_codearts_switch.js)、[`tests/_test_raccoon_ui.js`](../tests/_test_raccoon_ui.js)，新增 [`tests/_test_activity_range_local.js`](../tests/_test_activity_range_local.js) 与 [`tests/_test_fetch_credits_async.js`](../tests/_test_fetch_credits_async.js)。
+- **全量测试**：**371 个套件：280 个 Python + 91 个 JS，371 passed, 0 failed, 0 skipped**（含 Playwright Chromium 布局实测与隔离端口 `8799` 端到端冒烟验证）。
+
+## v2.5.0
+
+- **商汤小浣熊（Raccoon）原生第四出口（默认关闭，`realm="raccoon"`）**：
+  - 新增纯 Python 标准库模块 [`wb_raccoon.py`](../wb_raccoon.py) 并在 [`release/portable.txt`](../release/portable.txt) 注册便携打包清单，默认 `enabled: false` 不影响既有 `intl` / `cn` / `codearts` 出口。
+  - **三种接入方式**：浏览器 OAuth 环回授权（`/auth/callback` 自动回跳或远端手动回调中转）、本机桌面端 `auth.json` 只读扫描脱敏预览与一键导入、以及凭证粘贴导入（支持完整 JSON、回调 URL、`ac_...` 授权码、裸 JWT 与 `refresh_token`）。
+  - **认证与协议健壮性**：单飞 token 续期与 30 天 IAM 会话到顶检测（`session_capped`）、IAM `/iam/confirm`、`/devices_current_bind` 可信设备绑定（含 `100002` 已绑定识别）、`/model_catalog` 实时目录发现（含隐藏模型开关）、SSE 首帧预读拦截、`title` 转移至 `X-RACCOON-Title` 请求头（UTF-8 安全编码）、思考模型 `temperature` 剥离、`min_output_tokens` 兜底与 `max_tokens` 范围报错自动夹紧重发。
+  - **多接口路由与生图/改图**：[`wb_proxy.py`](../wb_proxy.py)、[`wb_settings.py`](../wb_settings.py)、[`wb_realm_fallback.py`](../wb_realm_fallback.py)、[`wb_pricing.py`](../wb_pricing.py)、[`wb_scheduler.py`](../wb_scheduler.py) 全面接入小浣熊出口，支持 `/v1/models?realm=raccoon`、`/v1/chat/completions`、`/v1/responses`、`/v1/messages` 以及 `/v1/images/generations` 与 `/v1/images/edits`（`multipart/form-data`，自动尺寸夹紧至 `3840` / `3840x2160`），并支持跨出口互备回退、同名策略估价开关（`raccoon_pricing_estimate`）、自动保活与每日签到。
+  - **看板 UI 与双语文档**：[`dashboard.html`](../dashboard.html) 新增小浣熊出口卡片、账号池管理、登录/导入与积分明细弹窗、「设置 → 小浣熊 (Raccoon) 接入」、互备模型表 `小浣熊` 列与 API Key 绑定选择器；[`README.md`](../README.md) 与 [`README_EN.md`](../README_EN.md) 同步更新用法并致谢 `rsfree/xhx2api` 与 `aimod-cc/Agent2API`（[`tests/_test_raccoon_native.py`](../tests/_test_raccoon_native.py)、[`tests/_test_raccoon_routing.py`](../tests/_test_raccoon_routing.py)、[`tests/_test_raccoon_ui.js`](../tests/_test_raccoon_ui.js)）。
+- **兼容性与测试门禁修复**：
+  - [`wb_proxy.py`](../wb_proxy.py) `_request_realm()` 兼容无 `.headers` 属性的最小测试桩，避免 `/v1/images/*` 测试报错。
+  - [`tests/_test_logstore_idle_cache.py`](../tests/_test_logstore_idle_cache.py) 使用动态当前时间戳替代硬编码日期，避免 7 天保留窗口到期导致假失败。
+- **全量测试**：**368 个套件：279 个 Python + 89 个 JS，368 passed, 0 failed, 0 skipped**。
+
 ## v2.4.5
 
 - **跨出口模型翻译、回退门禁、统计缓存与网关识别修复（[PR #83](https://github.com/niyouqianma/workbuddy2api-hub/pull/83)，感谢 [@DWDN](https://github.com/DWDN)）**：
